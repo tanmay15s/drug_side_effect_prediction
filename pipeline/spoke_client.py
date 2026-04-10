@@ -107,7 +107,32 @@ class SpokeClient:
         url = f"{self.base_url}/search/Compound/{query}"
         return self._rate_limited_get(url)
 
-    def get_compound_neighbours(self, inchikey: str, edge_types: list[str] | None = None) -> dict | None:
+    @staticmethod
+    def _extract_nodes(data: list | dict | None) -> list[dict]:
+        """Normalize SPOKE API response into a flat list of node dicts.
+        
+        SPOKE returns a flat list of objects like:
+          [{"data": {"neo4j_type": "Gene", "properties": {"name": ...}}}, ...]
+        This helper extracts a uniform list of dicts with keys:
+          {"node_type": str, "name": str, "identifier": str, ...}
+        """
+        if data is None:
+            return []
+
+        items = data if isinstance(data, list) else data.get("nodes", [])
+
+        nodes = []
+        for item in items:
+            inner = item.get("data", {}) if isinstance(item, dict) else {}
+            props = inner.get("properties", {})
+            nodes.append({
+                "node_type": inner.get("neo4j_type", ""),
+                "name": props.get("name", ""),
+                "identifier": props.get("identifier", ""),
+            })
+        return nodes
+
+    def get_compound_neighbours(self, inchikey: str, edge_types: list[str] | None = None) -> list | dict | None:
         """Get neighbourhood of a compound by InChIKey.
         
         Args:
@@ -135,11 +160,9 @@ class SpokeClient:
             return []
 
         targets = []
-        # SPOKE returns neighbours in a nested structure
-        nodes = data.get("nodes", [])
-        for node in nodes:
-            if node.get("node_type") == "Gene" or node.get("node_type") == "Protein":
-                name = node.get("name") or node.get("identifier", "")
+        for node in self._extract_nodes(data):
+            if node["node_type"] in ("Gene", "Protein"):
+                name = node["name"] or node["identifier"]
                 if name:
                     targets.append(name)
         return targets
@@ -164,13 +187,12 @@ class SpokeClient:
             return []
 
         pathways = []
-        for node in data.get("nodes", []):
-            ntype = node.get("node_type", "")
-            if ntype in ("BiologicalProcess", "Pathway"):
+        for node in self._extract_nodes(data):
+            if node["node_type"] in ("BiologicalProcess", "Pathway"):
                 pathways.append({
-                    "identifier": node.get("identifier", ""),
-                    "name": node.get("name", ""),
-                    "type": ntype,
+                    "identifier": node["identifier"],
+                    "name": node["name"],
+                    "type": node["node_type"],
                 })
         return pathways
 
@@ -184,11 +206,11 @@ class SpokeClient:
             return []
 
         tissues = []
-        for node in data.get("nodes", []):
-            if node.get("node_type") == "Anatomy":
+        for node in self._extract_nodes(data):
+            if node["node_type"] == "Anatomy":
                 tissues.append({
-                    "identifier": node.get("identifier", ""),
-                    "name": node.get("name", ""),
+                    "identifier": node["identifier"],
+                    "name": node["name"],
                 })
         return tissues
 
@@ -202,11 +224,11 @@ class SpokeClient:
             return []
 
         interactions = []
-        for node in data.get("nodes", []):
-            if node.get("node_type") in ("Gene", "Protein"):
+        for node in self._extract_nodes(data):
+            if node["node_type"] in ("Gene", "Protein"):
                 interactions.append({
-                    "identifier": node.get("identifier", ""),
-                    "name": node.get("name", ""),
+                    "identifier": node["identifier"],
+                    "name": node["name"],
                 })
         return interactions
 
